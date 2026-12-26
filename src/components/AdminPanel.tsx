@@ -1614,6 +1614,14 @@ export function AdminPanel({
                 ).map(([key, label, type, placeholder]) => {
                   const val = draft.business[key];
                   const invalidUrl = type === 'url' && !isValidUrlInput(val);
+                  const lower = val.toLowerCase();
+                  const looksSwapped =
+                    (key === 'instagramUrl' &&
+                      (lower.includes('facebook.com') || lower.includes('fb.com'))) ||
+                    (key === 'facebookUrl' && lower.includes('instagram.com'));
+                  const hasExtraIframeAttrs =
+                    key === 'googleMapsEmbedUrl' &&
+                    (val.includes('"') || lower.includes('<iframe'));
                   return (
                     <div key={key}>
                       <label className={labelCls}>{label}</label>
@@ -1632,6 +1640,19 @@ export function AdminPanel({
                       {invalidUrl && (
                         <p className="mt-1 text-xs text-amber-300">
                           Please enter a valid URL starting with https:// or http://
+                        </p>
+                      )}
+                      {looksSwapped && (
+                        <p className="mt-1 text-xs text-amber-300">
+                          {key === 'instagramUrl'
+                            ? 'This looks like a Facebook link — move it to Facebook URL.'
+                            : 'This looks like an Instagram link — move it to Instagram URL.'}
+                        </p>
+                      )}
+                      {hasExtraIframeAttrs && (
+                        <p className="mt-1 text-xs text-amber-300">
+                          Extra iframe attributes detected — paste only the
+                          https://www.google.com/maps/embed?... URL (we also clean this on display).
                         </p>
                       )}
                     </div>

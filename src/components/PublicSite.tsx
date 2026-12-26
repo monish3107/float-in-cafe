@@ -53,6 +53,24 @@ function safeExternalUrl(url: string | undefined): string | null {
   }
 }
 
+function safeEmbedUrl(raw: string | undefined): string | null {
+  if (!raw) return null;
+  let trimmed = raw.trim();
+  if (!trimmed) return null;
+  // If an entire <iframe ...> snippet was pasted, extract the src attribute
+  const iframeSrcMatch = trimmed.match(/src=["']([^"']+)["']/i);
+  if (iframeSrcMatch) {
+    trimmed = iframeSrcMatch[1].trim();
+  } else {
+    // Strip accidentally pasted trailing HTML attributes (e.g. `..." width="600"...`)
+    const quoteIdx = trimmed.indexOf('"');
+    if (quoteIdx > 0) trimmed = trimmed.slice(0, quoteIdx).trim();
+    const singleQuoteIdx = trimmed.indexOf("'");
+    if (singleQuoteIdx > 0) trimmed = trimmed.slice(0, singleQuoteIdx).trim();
+  }
+  return safeExternalUrl(trimmed);
+}
+
 export function PublicSite({
   data,
   onNavigateAdmin,
@@ -157,7 +175,7 @@ export function PublicSite({
   const instagramHref = safeExternalUrl(data.business.instagramUrl);
   const facebookHref = safeExternalUrl(data.business.facebookUrl);
   const mapsHref = safeExternalUrl(data.business.googleMapsUrl);
-  const mapsEmbedHref = safeExternalUrl(data.business.googleMapsEmbedUrl);
+  const mapsEmbedHref = safeEmbedUrl(data.business.googleMapsEmbedUrl);
   const phoneClean = data.business.phone.replace(/[^\d+]/g, '');
   const whatsappDigits = (data.business.whatsappNumber || '').replace(/\D/g, '');
   const whatsappHref =
@@ -650,13 +668,13 @@ export function PublicSite({
             <div className="relative mx-auto max-w-6xl px-5 sm:px-8">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
                 {/* Storefront image */}
-                <div className="lg:col-span-6 overflow-hidden rounded-3xl border border-sky-300/20 bg-[#0E2750]">
+                <div className="relative lg:col-span-6 min-h-[300px] sm:min-h-[380px] lg:min-h-[440px] overflow-hidden rounded-3xl border border-sky-300/20 bg-[#0E2750]">
                   <img
                     src={data.storefrontImage}
                     alt={`${data.business.name} storefront`}
                     loading="lazy"
                     referrerPolicy="no-referrer"
-                    className="h-full w-full min-h-[300px] max-h-[460px] object-cover pool-photo"
+                    className="h-full w-full min-h-[300px] sm:min-h-[380px] lg:absolute lg:inset-0 lg:min-h-0 object-cover object-center pool-photo"
                   />
                 </div>
 
@@ -742,17 +760,6 @@ export function PublicSite({
                         )}
                       </div>
 
-                      {mapsEmbedHref && (
-                        <div className="mt-6 overflow-hidden rounded-2xl border border-white/15 aspect-[16/9]">
-                          <iframe
-                            src={mapsEmbedHref}
-                            title={`${data.business.name} map`}
-                            className="h-full w-full border-0"
-                            loading="lazy"
-                            referrerPolicy="no-referrer-when-downgrade"
-                          />
-                        </div>
-                      )}
                     </div>
                   ) : (
                     <div className="mt-8 rounded-2xl border border-dashed border-sky-300/25 bg-[#0E2750]/45 p-6">
@@ -767,6 +774,18 @@ export function PublicSite({
                   )}
                 </div>
               </div>
+
+              {mapsEmbedHref && (
+                <div className="mt-8 sm:mt-10 overflow-hidden rounded-3xl border border-sky-300/20 bg-[#0E2750] aspect-[16/9] sm:aspect-[21/9] min-h-[260px] max-h-[420px]">
+                  <iframe
+                    src={mapsEmbedHref}
+                    title={`${data.business.name} map`}
+                    className="h-full w-full border-0"
+                    loading="lazy"
+                    referrerPolicy="no-referrer-when-downgrade"
+                  />
+                </div>
+              )}
             </div>
           </section>
         );
