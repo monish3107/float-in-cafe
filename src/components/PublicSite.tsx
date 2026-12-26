@@ -13,6 +13,7 @@ import {
   Facebook,
   MapPin,
   Menu as MenuIcon,
+  MessageCircle,
   Phone,
   Star,
   Volume2,
@@ -158,10 +159,19 @@ export function PublicSite({
   const mapsHref = safeExternalUrl(data.business.googleMapsUrl);
   const mapsEmbedHref = safeExternalUrl(data.business.googleMapsEmbedUrl);
   const phoneClean = data.business.phone.replace(/[^\d+]/g, '');
+  const whatsappDigits = (data.business.whatsappNumber || '').replace(/\D/g, '');
+  const whatsappHref =
+    whatsappDigits.length >= 8
+      ? `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(
+          data.business.whatsappMessage ||
+            `Hi ${data.business.name}! I would like to inquire about your menu.`,
+        )}`
+      : null;
   const hasFindUsDetails = Boolean(
     data.business.address.trim() ||
       data.business.phone.trim() ||
       data.business.openingHours.trim() ||
+      whatsappHref ||
       mapsHref ||
       mapsEmbedHref,
   );
@@ -697,6 +707,18 @@ export function PublicSite({
                       )}
 
                       <div className="pt-4 flex flex-wrap gap-3">
+                        {whatsappHref && (
+                          <a
+                            href={whatsappHref}
+                            target={previewMode ? undefined : '_blank'}
+                            rel="noopener noreferrer"
+                            onClick={previewMode ? (e) => e.preventDefault() : undefined}
+                            className="inline-flex items-center gap-2 rounded-full bg-[#16A34A] px-6 py-3 text-sm font-semibold text-white hover:bg-[#15803D] transition-colors"
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                            Chat on WhatsApp
+                          </a>
+                        )}
                         {mapsHref && (
                           <a
                             href={mapsHref}
@@ -1036,6 +1058,20 @@ export function PublicSite({
           onClose={() => setSipZoomIdx(null)}
           onChangeIndex={setSipZoomIdx}
         />
+
+        {/* Floating WhatsApp inquiry button (hidden until owner supplies number) */}
+        {whatsappHref && !previewMode && (
+          <a
+            href={whatsappHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Message Float-In Cafe on WhatsApp"
+            className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full bg-[#16A34A] px-4 py-3 text-sm font-semibold text-white shadow-[0_12px_30px_rgba(22,163,74,0.4)] hover:bg-[#15803D] transition-all hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            <MessageCircle className="w-5 h-5" />
+            <span className="hidden sm:inline">WhatsApp</span>
+          </a>
+        )}
       </div>
     </MotionConfig>
   );

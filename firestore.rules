@@ -1,0 +1,205 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ── Shared Hardened Primitives ─────────────────────────────────────────
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBootstrapOwner() {
+      return isVerifiedUser() && request.auth.token.email == 'monksays3@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        isBootstrapOwner() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll([
+          'version',
+          'updatedAt',
+          'updatedBy',
+          'business',
+          'theme',
+          'sections',
+          'hero',
+          'highlightsHeading',
+          'highlightsIntro',
+          'menuHeading',
+          'menuIntro',
+          'menuCategories',
+          'menuItems',
+          'experience',
+          'about',
+          'signatureSips',
+          'galleryHeading',
+          'galleryIntro',
+          'gallery',
+          'reviewsHeading',
+          'reviews',
+          'findUsHeading',
+          'findUsIntro',
+          'storefrontImage',
+          'footerTagline',
+          'copyrightText'
+        ])
+        && data.keys().hasOnly([
+          'version',
+          'updatedAt',
+          'updatedBy',
+          'business',
+          'theme',
+          'sections',
+          'hero',
+          'highlightsHeading',
+          'highlightsIntro',
+          'menuHeading',
+          'menuIntro',
+          'menuCategories',
+          'menuItems',
+          'experience',
+          'about',
+          'signatureSips',
+          'galleryHeading',
+          'galleryIntro',
+          'gallery',
+          'reviewsHeading',
+          'reviews',
+          'findUsHeading',
+          'findUsIntro',
+          'storefrontImage',
+          'footerTagline',
+          'copyrightText'
+        ])
+        && data.version is number && data.version >= 1 && data.version <= 10000
+        && data.updatedAt is timestamp && data.updatedAt == request.time
+        && isBoundedString(data.updatedBy, 1, 128) && data.updatedBy == request.auth.uid
+        && data.business is map && data.business.size() <= 20
+        && data.theme is map && data.theme.size() <= 10
+        && data.hero is map && data.hero.size() <= 12
+        && data.experience is map && data.experience.size() <= 8
+        && data.about is map && data.about.size() <= 12
+        && data.signatureSips is map && data.signatureSips.size() <= 8
+        && data.sections is list && data.sections.size() >= 1 && data.sections.size() <= 15 && data.sections[0] is map
+        && data.menuCategories is list && data.menuCategories.size() <= 40 && (data.menuCategories.size() == 0 || data.menuCategories[0] is map)
+        && data.menuItems is list && data.menuItems.size() <= 250 && (data.menuItems.size() == 0 || data.menuItems[0] is map)
+        && data.gallery is list && data.gallery.size() <= 60 && (data.gallery.size() == 0 || data.gallery[0] is map)
+        && data.reviews is list && data.reviews.size() <= 40 && (data.reviews.size() == 0 || data.reviews[0] is map)
+        && isBoundedString(data.highlightsHeading, 0, 120)
+        && isBoundedString(data.highlightsIntro, 0, 360)
+        && isBoundedString(data.menuHeading, 0, 120)
+        && isBoundedString(data.menuIntro, 0, 360)
+        && isBoundedString(data.galleryHeading, 0, 120)
+        && isBoundedString(data.galleryIntro, 0, 360)
+        && isBoundedString(data.reviewsHeading, 0, 120)
+        && isBoundedString(data.findUsHeading, 0, 120)
+        && isBoundedString(data.findUsIntro, 0, 360)
+        && isBoundedString(data.storefrontImage, 0, 600)
+        && isBoundedString(data.footerTagline, 0, 260)
+        && isBoundedString(data.copyrightText, 0, 160);
+    }
+
+    function isValidAdminUser(data, adminUid) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'createdAt'])
+        && isBoundedString(data.uid, 1, 128) && data.uid == adminUid
+        && isBoundedString(data.email, 3, 160)
+        && data.role == 'admin'
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    // ── /siteConfig/main ───────────────────────────────────────────────────
+    match /siteConfig/{configId} {
+      // Single public config document read (no blanket list)
+      allow get: if isValidId(configId) && configId == 'main';
+      allow list: if false;
+
+      // Tier 1 Admin write with full schema, identity, and timestamp integrity
+      allow create: if isVerifiedUser()
+        && isValidId(configId)
+        && configId == 'main'
+        && isValidSiteConfig(incoming())
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(configId)
+        && configId == 'main'
+        && isValidSiteConfig(incoming())
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'version',
+          'updatedAt',
+          'updatedBy',
+          'business',
+          'theme',
+          'sections',
+          'hero',
+          'highlightsHeading',
+          'highlightsIntro',
+          'menuHeading',
+          'menuIntro',
+          'menuCategories',
+          'menuItems',
+          'experience',
+          'about',
+          'signatureSips',
+          'galleryHeading',
+          'galleryIntro',
+          'gallery',
+          'reviewsHeading',
+          'reviews',
+          'findUsHeading',
+          'findUsIntro',
+          'storefrontImage',
+          'footerTagline',
+          'copyrightText'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // ── /admins/{adminUid} (PII-isolated) ──────────────────────────────────
+    match /admins/{adminUid} {
+      allow get: if isVerifiedUser() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && isValidId(adminUid) && isValidAdminUser(incoming(), adminUid) && isAdmin();
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(adminUid) && isBootstrapOwner();
+    }
+
+    // ── Connection probe doc (read-only ping) ──────────────────────────────
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
+      allow list, write: if false;
+    }
+  }
+}

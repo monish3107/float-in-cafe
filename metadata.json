@@ -1,6 +1,6 @@
 {
   "name": "Float-In Cafe",
-  "description": "Dive Into Flavour - Pool-themed café serving pizzas, float shakes, mojitos, burgers, pastas & board games.",
+  "description": "Dive Into Flavour — Pool-themed café serving pizzas, float shakes, mojitos, burgers, pastas & board games.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

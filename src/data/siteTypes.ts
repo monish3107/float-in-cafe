@@ -39,6 +39,8 @@ export interface BusinessDetails {
   cityNeighbourhood: string;
   address: string;
   phone: string;
+  whatsappNumber: string;
+  whatsappMessage: string;
   openingHours: string;
   googleMapsUrl: string;
   googleMapsEmbedUrl: string;
@@ -100,6 +102,8 @@ export interface MenuSizePrice {
   price: number;
 }
 
+export type SpiceLevel = 'none' | 'mild' | 'medium' | 'hot';
+
 export interface MenuItem {
   id: string;
   categoryId: string;
@@ -109,6 +113,8 @@ export interface MenuItem {
   description?: string;
   tag?: string;
   featured?: boolean;
+  isVeg?: boolean;
+  spiceLevel?: SpiceLevel;
   image?: string;
   needsVerification?: boolean;
   verificationNote?: string;

@@ -1,0 +1,107 @@
+{
+  "entities": {
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Publicly readable Float-In Cafe website configuration, menu catalogue, gallery metadata, theme tokens, and business details. Writable only by verified admins.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "description": "Schema version number (>= 1)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the verified admin who saved the document."
+        },
+        "business": {
+          "type": "object",
+          "description": "Café identity, contact details, WhatsApp inquiry config, and social links."
+        },
+        "theme": {
+          "type": "object",
+          "description": "Hex colour palette and font preset."
+        },
+        "sections": {
+          "type": "array",
+          "description": "Ordered list of page sections (max 15)."
+        },
+        "hero": {
+          "type": "object",
+          "description": "Hero headline, subheadline, CTAs, and image URLs."
+        },
+        "highlightsHeading": { "type": "string", "maxLength": 120 },
+        "highlightsIntro": { "type": "string", "maxLength": 360 },
+        "menuHeading": { "type": "string", "maxLength": 120 },
+        "menuIntro": { "type": "string", "maxLength": 360 },
+        "menuCategories": { "type": "array", "description": "Max 40 categories." },
+        "menuItems": { "type": "array", "description": "Max 250 menu items with veg and spice metadata." },
+        "experience": { "type": "object", "description": "Sticky story chapters." },
+        "about": { "type": "object", "description": "About story and key stats." },
+        "signatureSips": { "type": "object", "description": "Signature drinks menu board showcase." },
+        "galleryHeading": { "type": "string", "maxLength": 120 },
+        "galleryIntro": { "type": "string", "maxLength": 360 },
+        "gallery": { "type": "array", "description": "Max 60 photo items." },
+        "reviewsHeading": { "type": "string", "maxLength": 120 },
+        "reviews": { "type": "array", "description": "Max 40 verified customer reviews." },
+        "findUsHeading": { "type": "string", "maxLength": 120 },
+        "findUsIntro": { "type": "string", "maxLength": 360 },
+        "storefrontImage": { "type": "string", "maxLength": 600 },
+        "footerTagline": { "type": "string", "maxLength": 260 },
+        "copyrightText": { "type": "string", "maxLength": 160 }
+      },
+      "required": [
+        "version",
+        "updatedAt",
+        "business",
+        "theme",
+        "sections",
+        "hero",
+        "menuCategories",
+        "menuItems",
+        "gallery",
+        "reviews"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted admin allowlist document granting edit privileges on siteConfig.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/siteConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Public café configuration document (`main`). Anyone can read `main`; only verified admins can create/update/delete."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role allowlist keyed by Firebase Auth UID. Readable only by that UID or another verified admin."
+    }
+  }
+}

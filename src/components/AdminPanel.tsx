@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   AlertTriangle,
   ArrowDown,
@@ -10,7 +11,6 @@ import {
   EyeOff,
   ImagePlus,
   Layers,
-  Lock,
   LogOut,
   MapPin,
   Palette,
@@ -29,8 +29,18 @@ import type {
   MenuItem,
   ReviewItem,
   SiteData,
+  SpiceLevel,
 } from '../data/siteTypes.ts';
 import { DEFAULT_SITE_DATA, FONT_PRESETS } from '../data/defaultSiteData.ts';
+import {
+  auth,
+  BOOTSTRAP_OWNER_EMAIL,
+  checkIsOwnerAdmin,
+  loadSiteConfigFromFirestore,
+  saveSiteConfigToFirestore,
+  signInOwnerWithGoogle,
+  signOutOwner,
+} from '../lib/firebase.ts';
 import { PublicSite } from './PublicSite.tsx';
 
 type AdminTab =
@@ -54,6 +64,27 @@ const TABS: Array<{ id: AdminTab; label: string; icon: typeof Layers }> = [
   { id: 'safety', label: 'Backup & Safety', icon: ShieldCheck },
 ];
 
+const BUNDLED_IMAGE_OPTIONS: Array<{ label: string; url: string }> = [
+  { label: 'Pool Vibes Booth', url: '/assets/aistudio/original_013_5e755862.jpg' },
+  { label: 'Upside-Down Ceiling', url: '/assets/aistudio/original_026_747858c8.jpg' },
+  { label: 'Main Seating Row', url: '/assets/aistudio/original_008_61ca2a16.jpg' },
+  { label: 'Table & Decor', url: '/assets/aistudio/original_006_c6ba9f38.jpg' },
+  { label: 'Corner Float Decor', url: '/assets/aistudio/original_027_d0d7002c.jpg' },
+  { label: 'Pool Vibes Neon', url: '/assets/aistudio/original_028_67987fd7.jpg' },
+  { label: 'Rippled Reflection', url: '/assets/aistudio/google_image_030_7c0e7c2a.jpg' },
+  { label: 'Board Game (Ludo)', url: '/assets/aistudio/google_image_031_78388fb8.jpg' },
+  { label: 'Food Spread', url: '/assets/aistudio/original_025_9b33aa90.jpg' },
+  { label: 'Pasta Bowl', url: '/assets/aistudio/original_047_6a020ec5.jpg' },
+  { label: 'Storefront Facade', url: '/assets/aistudio/original_004_136323d7.jpg' },
+  { label: 'Cafe Logo', url: '/assets/aistudio/original_063_a06a6867.jpg' },
+  { label: 'Board: Sandwiches/Burgers', url: '/assets/aistudio/original_071_053f7347.jpg' },
+  { label: 'Board: Fries/Rolls', url: '/assets/aistudio/original_073_17bad8c2.jpg' },
+  { label: 'Board: Pastas/Pizzas', url: '/assets/aistudio/original_067_d5540cea.jpg' },
+  { label: 'Board: Mojitos', url: '/assets/aistudio/original_062_909cc519.jpg' },
+  { label: 'Board: Float Shakes', url: '/assets/aistudio/original_069_3966db52.jpg' },
+  { label: 'Board: Coffee & Scoops', url: '/assets/aistudio/original_065_aa511d2d.jpg' },
+];
+
 function isValidUrlInput(val: string): boolean {
   if (!val.trim()) return true;
   if (val.startsWith('/') && !val.startsWith('//')) return true;
@@ -65,80 +96,48 @@ function isValidUrlInput(val: string): boolean {
   }
 }
 
-function ImageUploadButton({
-  token,
-  onUploaded,
-  label = 'Upload photo',
+function ImageField({
+  value,
+  onChange,
+  label,
 }: {
-  token: string;
-  onUploaded: (url: string) => void;
-  label?: string;
+  value: string;
+  onChange: (next: string) => void;
+  label: string;
 }) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  const handleFile = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setError('');
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setError('Please pick a JPG, PNG, or WebP file.');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setError('Image must be 5 MB or smaller.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const dataBase64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Could not read file.'));
-        reader.readAsDataURL(file);
-      });
-      const res = await fetch('/api/upload', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ filename: file.name, dataBase64 }),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        setError(body.error || 'Upload failed.');
-        return;
-      }
-      onUploaded(body.url);
-    } catch {
-      setError('Upload failed. Please try again.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
+  const valid = isValidUrlInput(value);
   return (
-    <div className="inline-flex flex-col items-start gap-1">
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        onChange={handleFile}
-        className="sr-only"
-      />
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => inputRef.current?.click()}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300/25 bg-[#0A1E3F] px-3 py-1.5 text-xs font-medium text-sky-100 hover:border-[#F97316] hover:text-white disabled:opacity-50 cursor-pointer transition-colors"
-      >
-        <Upload className="w-3.5 h-3.5" />
-        {busy ? 'Uploading...' : label}
-      </button>
-      {error && <span className="text-[11px] text-rose-300">{error}</span>}
+    <div className="space-y-2">
+      <label className="block text-xs font-medium text-sky-200/85">{label}</label>
+      <div className="flex flex-col sm:flex-row gap-2">
+        <select
+          aria-label={`${label} preset`}
+          value={BUNDLED_IMAGE_OPTIONS.some((o) => o.url === value) ? value : ''}
+          onChange={(e) => {
+            if (e.target.value) onChange(e.target.value);
+          }}
+          className="rounded-lg border border-sky-300/20 bg-[#06152D] px-2.5 py-2 text-xs text-white sm:w-48 shrink-0"
+        >
+          <option value="">Choose café photo...</option>
+          {BUNDLED_IMAGE_OPTIONS.map((opt) => (
+            <option key={opt.url} value={opt.url}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Or paste https://... image URL"
+          className="flex-1 rounded-lg border border-sky-300/20 bg-[#06152D] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-[#F97316] focus:outline-none"
+        />
+      </div>
+      {!valid && (
+        <p className="text-[11px] text-amber-300">
+          URL must start with https://, http://, or /assets/
+        </p>
+      )}
     </div>
   );
 }
@@ -199,14 +198,9 @@ export function AdminPanel({
   onSaved: (next: SiteData) => void;
   onBackToSite: () => void;
 }) {
-  const [authLoading, setAuthLoading] = useState(true);
-  const [setupRequired, setSetupRequired] = useState(false);
-  const [envConfigured, setEnvConfigured] = useState(false);
-  // Bearer token held strictly in React memory (never localStorage/sessionStorage)
-  const [token, setToken] = useState<string | null>(null);
-
-  const [passwordInput, setPasswordInput] = useState('');
-  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
 
@@ -229,33 +223,36 @@ export function AdminPanel({
     [draft.menuItems],
   );
 
-  // Sync initial server auth status
+  // Listen to Firebase Auth readiness & admin check
   useEffect(() => {
-    let active = true;
-    fetch('/api/admin/status')
-      .then((r) => r.json())
-      .then((status) => {
-        if (!active) return;
-        setSetupRequired(Boolean(status.setupRequired));
-        setEnvConfigured(Boolean(status.envConfigured));
-      })
-      .catch(() => {
-        if (active) setAuthError('Could not reach server.');
-      })
-      .finally(() => {
-        if (active) setAuthLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      if (nextUser) {
+        const ok = await checkIsOwnerAdmin(nextUser);
+        setIsAdmin(ok);
+        if (ok) {
+          try {
+            const remote = await loadSiteConfigFromFirestore();
+            if (remote) {
+              setDraft(remote);
+              setSavedSnapshot(JSON.stringify(remote));
+            }
+          } catch {
+            // Keep bundled data ready for first save
+          }
+        }
+      } else {
+        setIsAdmin(false);
+      }
+      setAuthReady(true);
+    });
+    return unsub;
   }, []);
 
-  // Scroll editor panel to top whenever switching tabs
   useEffect(() => {
     editorScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   }, [activeTab]);
 
-  // Warn before closing tab with unsaved changes
   useEffect(() => {
     if (!isDirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -270,93 +267,49 @@ export function AdminPanel({
     setNotice({ type, text });
     window.setTimeout(() => {
       setNotice((prev) => (prev?.text === text ? null : prev));
-    }, 3600);
+    }, 4200);
   };
 
-  const handleAuthSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleGoogleSignIn = async () => {
     setAuthError('');
-    if (setupRequired) {
-      if (passwordInput.length < 10) {
-        setAuthError('Password must be at least 10 characters.');
-        return;
-      }
-      if (passwordInput !== confirmPasswordInput) {
-        setAuthError('Passwords do not match.');
-        return;
-      }
-    }
     setAuthBusy(true);
     try {
-      const endpoint = setupRequired ? '/api/admin/setup' : '/api/admin/login';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: passwordInput }),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        setAuthError(body.error || 'Sign-in failed.');
-        if (body.setupRequired) setSetupRequired(true);
-        return;
+      const signedIn = await signInOwnerWithGoogle();
+      const allowed = await checkIsOwnerAdmin(signedIn);
+      if (!allowed) {
+        setAuthError(
+          `Signed in as ${signedIn.email}, which is not an approved owner account. Please sign in with ${BOOTSTRAP_OWNER_EMAIL}.`,
+        );
       }
-      setToken(body.token);
-      setSetupRequired(false);
-      setPasswordInput('');
-      setConfirmPasswordInput('');
-      // Load latest persisted data on sign in
-      const dataRes = await fetch('/api/site');
-      if (dataRes.ok) {
-        const fresh = (await dataRes.json()) as SiteData;
-        setDraft(fresh);
-        setSavedSnapshot(JSON.stringify(fresh));
-      }
-    } catch {
-      setAuthError('Network error. Please try again.');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Google sign-in failed.');
     } finally {
       setAuthBusy(false);
     }
   };
 
   const handleLogout = async () => {
-    if (token) {
-      await fetch('/api/admin/logout', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      }).catch(() => undefined);
-    }
-    setToken(null);
+    await signOutOwner();
+    setIsAdmin(false);
+    setAuthError('');
   };
 
   const handleSave = async () => {
-    if (!token) return;
+    if (!user || !isAdmin) return;
     setSaving(true);
     try {
-      const res = await fetch('/api/site', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(draft),
-      });
-      const body = await res.json();
-      if (res.status === 401) {
-        setToken(null);
-        setAuthError('Session expired. Please sign in again.');
-        return;
-      }
-      if (!res.ok) {
-        showToast('err', body.error || 'Failed to save changes.');
-        return;
-      }
-      const saved = body as SiteData;
+      const saved = await saveSiteConfigToFirestore(draft);
       setDraft(saved);
       setSavedSnapshot(JSON.stringify(saved));
       onSaved(saved);
-      showToast('ok', 'Saved and published live.');
-    } catch {
-      showToast('err', 'Could not reach server to save.');
+      showToast('ok', 'Saved to Firebase Firestore and published live.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to save changes.';
+      if (msg.includes('Quota exceeded')) {
+        showToast('err', 'Daily Firebase free quota reached. Resets at midnight Pacific.');
+      } else {
+        showToast('err', 'Could not save to Firestore. Check console for details.');
+      }
     } finally {
       setSaving(false);
     }
@@ -368,25 +321,16 @@ export function AdminPanel({
   };
 
   const handleRestoreOriginal = async () => {
-    if (!token) return;
     setSaving(true);
     try {
-      const res = await fetch('/api/site/reset', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) {
-        showToast('err', 'Could not restore original data.');
-        return;
-      }
-      const restored = (await res.json()) as SiteData;
-      setDraft(restored);
-      setSavedSnapshot(JSON.stringify(restored));
-      onSaved(restored);
+      const saved = await saveSiteConfigToFirestore(DEFAULT_SITE_DATA);
+      setDraft(saved);
+      setSavedSnapshot(JSON.stringify(saved));
+      onSaved(saved);
       setConfirmReset(false);
       showToast('ok', 'Original Float-In Cafe menu and layout restored.');
     } catch {
-      showToast('err', 'Network error while restoring.');
+      showToast('err', 'Could not restore original data in Firestore.');
     } finally {
       setSaving(false);
     }
@@ -440,16 +384,16 @@ export function AdminPanel({
     'w-full rounded-lg border border-sky-300/20 bg-[#06152D] px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-[#F97316] focus:outline-none focus:ring-2 focus:ring-[#F97316]/30';
   const labelCls = 'block text-xs font-medium text-sky-200/85 mb-1.5';
 
-  // ── Unauthenticated Sign-In / First-Run Setup View ────────────────────────
-  if (authLoading) {
+  // ── Loading / Sign-In Screen ──────────────────────────────────────────────
+  if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#06152D] text-sky-200 text-sm">
-        Checking manager access...
+        Connecting to Firebase...
       </div>
     );
   }
 
-  if (!token) {
+  if (!user || !isAdmin) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[#06152D] pool-tiles px-5 py-12">
         <div className="pointer-events-none fixed inset-0 pool-caustics opacity-50" />
@@ -464,74 +408,45 @@ export function AdminPanel({
             </span>
             <div>
               <h1 className="font-display text-xl font-bold text-white leading-tight">
-                {setupRequired ? 'Set Up Owner Password' : 'Owner Sign In'}
+                Owner Sign In
               </h1>
-              <p className="text-xs text-sky-200/80">{siteData.business.name} Manager</p>
+              <p className="text-xs text-sky-200/80">{siteData.business.name} · Firebase Manager</p>
             </div>
           </div>
 
           <p className="text-sm text-slate-300 leading-relaxed mb-6">
-            {setupRequired
-              ? 'First-time setup: choose a password (at least 10 characters) to protect your café editor. You can also manage this later via ADMIN_PASSWORD in environment settings.'
-              : envConfigured
-                ? 'Enter the owner password configured in server environment settings to edit menus, photos, and details.'
-                : 'Enter your owner password to edit menus, photos, hours, and colours.'}
+            Sign in with your verified Google owner account ({BOOTSTRAP_OWNER_EMAIL}) to edit
+            menus, veg/spice labels, gallery photos, WhatsApp details, and colours — synced live to
+            Firebase Firestore on Vercel Free.
           </p>
 
-          <form onSubmit={handleAuthSubmit} className="space-y-4">
-            <div>
-              <label htmlFor="admin-password" className={labelCls}>
-                {setupRequired ? 'New owner password' : 'Password'}
-              </label>
-              <input
-                id="admin-password"
-                type="password"
-                autoFocus
-                required
-                value={passwordInput}
-                onChange={(e) => setPasswordInput(e.target.value)}
-                placeholder={setupRequired ? 'Minimum 10 characters' : 'Enter password'}
-                className={inputCls}
-              />
+          {authError && (
+            <div className="mb-4 rounded-lg border border-rose-400/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-200 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{authError}</span>
             </div>
+          )}
 
-            {setupRequired && (
-              <div>
-                <label htmlFor="admin-password-confirm" className={labelCls}>
-                  Confirm password
-                </label>
-                <input
-                  id="admin-password-confirm"
-                  type="password"
-                  required
-                  value={confirmPasswordInput}
-                  onChange={(e) => setConfirmPasswordInput(e.target.value)}
-                  placeholder="Re-enter password"
-                  className={inputCls}
-                />
-              </div>
-            )}
-
-            {authError && (
-              <div className="rounded-lg border border-rose-400/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-200 flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{authError}</span>
-              </div>
-            )}
-
+          <div className="space-y-3">
             <button
-              type="submit"
+              type="button"
               disabled={authBusy}
+              onClick={handleGoogleSignIn}
               className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#F97316] px-5 py-3 text-sm font-semibold text-white hover:bg-[#FB923C] disabled:opacity-50 transition-colors cursor-pointer"
             >
-              <Lock className="w-4 h-4" />
-              {authBusy
-                ? 'Please wait...'
-                : setupRequired
-                  ? 'Create Password & Open Editor'
-                  : 'Sign In'}
+              {authBusy ? 'Opening Google sign-in...' : 'Sign in with Google'}
             </button>
-          </form>
+
+            {user && !isAdmin && (
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="w-full rounded-full border border-white/20 px-5 py-2.5 text-xs font-medium text-sky-200 hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                Sign out ({user.email})
+              </button>
+            )}
+          </div>
 
           <button
             type="button"
@@ -549,7 +464,6 @@ export function AdminPanel({
   // ── Authenticated Admin Workspace ─────────────────────────────────────────
   return (
     <div className="h-screen flex flex-col bg-[#06152D] text-white overflow-hidden">
-      {/* Top Admin Bar */}
       <header className="shrink-0 h-16 px-4 sm:px-6 border-b border-sky-300/15 bg-[#0A1E3F] flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <button
@@ -590,18 +504,18 @@ export function AdminPanel({
           )}
           <button
             type="button"
-            disabled={!isDirty || saving}
+            disabled={saving}
             onClick={handleSave}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#F97316] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#FB923C] disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" />
-            {saving ? 'Saving...' : 'Save Changes'}
+            {saving ? 'Saving...' : isDirty ? 'Save Changes' : 'Sync to Cloud'}
           </button>
           <button
             type="button"
             onClick={handleLogout}
             aria-label="Sign out"
-            title="Sign out"
+            title={`Sign out (${user.email})`}
             className="h-8 w-8 rounded-lg border border-white/15 flex items-center justify-center text-sky-200 hover:bg-white/10 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
@@ -609,7 +523,6 @@ export function AdminPanel({
         </div>
       </header>
 
-      {/* Toast Notice */}
       {notice && (
         <div
           className={`shrink-0 px-6 py-2 text-xs font-medium flex items-center justify-center gap-2 ${
@@ -627,9 +540,7 @@ export function AdminPanel({
         </div>
       )}
 
-      {/* Workspace Body */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        {/* Left Nav Tabs */}
         <aside className="w-14 sm:w-48 shrink-0 border-r border-sky-300/15 bg-[#081A38] overflow-y-auto py-3 px-2 space-y-1">
           {TABS.map((t) => {
             const Icon = t.icon;
@@ -661,11 +572,12 @@ export function AdminPanel({
           })}
         </aside>
 
-        {/* Scroll-Isolated Editor Panel */}
         <div
           ref={editorScrollRef}
           className={`min-h-0 overflow-y-auto p-5 sm:p-6 space-y-6 bg-[#06152D] ${
-            showPreview ? 'w-full lg:w-[50%] xl:w-[46%] shrink-0 border-r border-sky-300/15' : 'flex-1 max-w-4xl mx-auto'
+            showPreview
+              ? 'w-full lg:w-[50%] xl:w-[46%] shrink-0 border-r border-sky-300/15'
+              : 'flex-1 max-w-4xl mx-auto'
           }`}
         >
           {/* SECTIONS TAB */}
@@ -781,7 +693,6 @@ export function AdminPanel({
                 </p>
               </div>
 
-              {/* Hero */}
               <div className="rounded-xl border border-sky-300/15 bg-[#0E2750]/55 p-4 space-y-4">
                 <h3 className="font-display text-base font-bold text-white">Hero Banner</h3>
                 <div>
@@ -847,64 +758,38 @@ export function AdminPanel({
                     />
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-4">
-                  <div>
-                    <label className={labelCls}>Hero background photo</label>
-                    <ImageUploadButton
-                      token={token}
-                      label="Replace background"
-                      onUploaded={(url) =>
-                        setDraft((d) => ({ ...d, hero: { ...d.hero, backgroundImage: url } }))
-                      }
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Floating ceiling photo</label>
-                    <ImageUploadButton
-                      token={token}
-                      label="Replace floating photo"
-                      onUploaded={(url) =>
-                        setDraft((d) => ({ ...d, hero: { ...d.hero, secondaryImage: url } }))
-                      }
-                    />
-                  </div>
-                </div>
+                <ImageField
+                  label="Hero background photo"
+                  value={draft.hero.backgroundImage}
+                  onChange={(url) =>
+                    setDraft((d) => ({ ...d, hero: { ...d.hero, backgroundImage: url } }))
+                  }
+                />
+                <ImageField
+                  label="Floating ceiling photo"
+                  value={draft.hero.secondaryImage}
+                  onChange={(url) =>
+                    setDraft((d) => ({ ...d, hero: { ...d.hero, secondaryImage: url } }))
+                  }
+                />
               </div>
 
-              {/* Logo & Storefront */}
               <div className="rounded-xl border border-sky-300/15 bg-[#0E2750]/55 p-4 space-y-4">
                 <h3 className="font-display text-base font-bold text-white">Logo & Storefront</h3>
-                <div className="flex flex-wrap items-center gap-6">
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={draft.business.logoUrl}
-                      alt="Logo preview"
-                      className="h-12 w-12 rounded-full object-cover bg-white ring-2 ring-orange-400/70"
-                    />
-                    <ImageUploadButton
-                      token={token}
-                      label="Replace logo"
-                      onUploaded={(url) =>
-                        setDraft((d) => ({ ...d, business: { ...d.business, logoUrl: url } }))
-                      }
-                    />
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={draft.storefrontImage}
-                      alt="Storefront preview"
-                      className="h-12 w-16 rounded-lg object-cover border border-white/15"
-                    />
-                    <ImageUploadButton
-                      token={token}
-                      label="Replace storefront"
-                      onUploaded={(url) => setDraft((d) => ({ ...d, storefrontImage: url }))}
-                    />
-                  </div>
-                </div>
+                <ImageField
+                  label="Logo image"
+                  value={draft.business.logoUrl}
+                  onChange={(url) =>
+                    setDraft((d) => ({ ...d, business: { ...d.business, logoUrl: url } }))
+                  }
+                />
+                <ImageField
+                  label="Storefront photo"
+                  value={draft.storefrontImage}
+                  onChange={(url) => setDraft((d) => ({ ...d, storefrontImage: url }))}
+                />
               </div>
 
-              {/* About */}
               <div className="rounded-xl border border-sky-300/15 bg-[#0E2750]/55 p-4 space-y-4">
                 <h3 className="font-display text-base font-bold text-white">About Section</h3>
                 <div>
@@ -945,7 +830,6 @@ export function AdminPanel({
                 </div>
               </div>
 
-              {/* Footer copy */}
               <div className="rounded-xl border border-sky-300/15 bg-[#0E2750]/55 p-4 space-y-4">
                 <h3 className="font-display text-base font-bold text-white">Footer Copy</h3>
                 <div>
@@ -991,6 +875,8 @@ export function AdminPanel({
                           : draft.menuCategories[0]?.id || 'fries',
                       name: 'New Menu Item',
                       price: 150,
+                      isVeg: true,
+                      spiceLevel: 'none',
                       description: '',
                     };
                     setDraft((d) => ({ ...d, menuItems: [newItem, ...d.menuItems] }));
@@ -1160,7 +1046,7 @@ export function AdminPanel({
                     )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                      <div className="sm:col-span-8">
+                      <div className="sm:col-span-6">
                         <label className={labelCls}>Description</label>
                         <input
                           type="text"
@@ -1177,8 +1063,29 @@ export function AdminPanel({
                           className={inputCls}
                         />
                       </div>
-                      <div className="sm:col-span-4">
-                        <label className={labelCls}>Script label (optional)</label>
+                      <div className="sm:col-span-3">
+                        <label className={labelCls}>Spice level</label>
+                        <select
+                          value={item.spiceLevel || 'none'}
+                          onChange={(e) => {
+                            const val = e.target.value as SpiceLevel;
+                            setDraft((d) => ({
+                              ...d,
+                              menuItems: d.menuItems.map((m) =>
+                                m.id === item.id ? { ...m, spiceLevel: val } : m,
+                              ),
+                            }));
+                          }}
+                          className={inputCls}
+                        >
+                          <option value="none">None</option>
+                          <option value="mild">Mild</option>
+                          <option value="medium">Medium</option>
+                          <option value="hot">Spicy</option>
+                        </select>
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label className={labelCls}>Script label</label>
                         <input
                           type="text"
                           placeholder="e.g. top seller"
@@ -1197,8 +1104,25 @@ export function AdminPanel({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                       <div className="flex flex-wrap items-center gap-4">
+                        <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={item.isVeg !== false}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setDraft((d) => ({
+                                ...d,
+                                menuItems: d.menuItems.map((m) =>
+                                  m.id === item.id ? { ...m, isVeg: checked } : m,
+                                ),
+                              }));
+                            }}
+                            className="accent-emerald-500"
+                          />
+                          Vegetarian
+                        </label>
                         <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
                           <input
                             type="checkbox"
@@ -1216,18 +1140,6 @@ export function AdminPanel({
                           />
                           Featured in Highlights
                         </label>
-                        <ImageUploadButton
-                          token={token}
-                          label={item.image ? 'Change photo' : 'Add photo'}
-                          onUploaded={(url) =>
-                            setDraft((d) => ({
-                              ...d,
-                              menuItems: d.menuItems.map((m) =>
-                                m.id === item.id ? { ...m, image: url } : m,
-                              ),
-                            }))
-                          }
-                        />
                       </div>
                       <button
                         type="button"
@@ -1256,145 +1168,164 @@ export function AdminPanel({
                 <div>
                   <h2 className="font-display text-xl font-bold text-white">Photo Gallery</h2>
                   <p className="text-xs text-slate-300 mt-1">
-                    Upload JPG, PNG, or WebP photos (max 5 MB). Drag or reorder anytime.
+                    Assign categories (Interior, Food, Exterior, Menu Boards) or add new photo URLs.
                   </p>
                 </div>
-                <ImageUploadButton
-                  token={token}
-                  label="+ Add Gallery Photo"
-                  onUploaded={(url) => {
+                <button
+                  type="button"
+                  onClick={() => {
                     const next: GalleryItem = {
                       id: `gal-${Date.now()}`,
-                      image: url,
+                      image: '/assets/aistudio/original_013_5e755862.jpg',
                       title: 'New Photo',
                       caption: '',
                       category: 'interior',
                     };
                     setDraft((d) => ({ ...d, gallery: [next, ...d.gallery] }));
                   }}
-                />
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#F97316] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#FB923C] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Gallery Photo
+                </button>
               </div>
 
               <div className="space-y-3">
                 {draft.gallery.map((g, idx) => (
                   <div
                     key={g.id}
-                    className="rounded-xl border border-sky-300/15 bg-[#0E2750]/55 p-4 flex flex-col sm:flex-row gap-4"
+                    className="rounded-xl border border-sky-300/15 bg-[#0E2750]/55 p-4 space-y-3"
                   >
-                    <img
-                      src={g.image}
-                      alt={g.title}
-                      className={`h-24 w-24 rounded-lg object-cover shrink-0 bg-[#06152D] ${
-                        g.rotate90 ? 'rotate-90' : ''
-                      }`}
-                    />
-                    <div className="flex-1 space-y-2.5">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="flex flex-col sm:flex-row gap-4">
+                      <img
+                        src={g.image}
+                        alt={g.title}
+                        className={`h-24 w-24 rounded-lg object-cover shrink-0 bg-[#06152D] ${
+                          g.rotate90 ? 'rotate-90' : ''
+                        }`}
+                      />
+                      <div className="flex-1 space-y-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <input
+                            type="text"
+                            value={g.title}
+                            placeholder="Photo title"
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setDraft((d) => ({
+                                ...d,
+                                gallery: d.gallery.map((it) =>
+                                  it.id === g.id ? { ...it, title: val } : it,
+                                ),
+                              }));
+                            }}
+                            className={inputCls}
+                          />
+                          <select
+                            value={g.category}
+                            onChange={(e) => {
+                              const val = e.target.value as GalleryItem['category'];
+                              setDraft((d) => ({
+                                ...d,
+                                gallery: d.gallery.map((it) =>
+                                  it.id === g.id ? { ...it, category: val } : it,
+                                ),
+                              }));
+                            }}
+                            className={inputCls}
+                          >
+                            <option value="interior">Interior</option>
+                            <option value="food">Food & Drinks</option>
+                            <option value="exterior">Exterior</option>
+                            <option value="menu">Menu Board</option>
+                          </select>
+                        </div>
                         <input
                           type="text"
-                          value={g.title}
-                          placeholder="Photo title"
+                          value={g.caption}
+                          placeholder="Short caption"
                           onChange={(e) => {
                             const val = e.target.value;
                             setDraft((d) => ({
                               ...d,
                               gallery: d.gallery.map((it) =>
-                                it.id === g.id ? { ...it, title: val } : it,
+                                it.id === g.id ? { ...it, caption: val } : it,
                               ),
                             }));
                           }}
                           className={inputCls}
                         />
-                        <select
-                          value={g.category}
-                          onChange={(e) => {
-                            const val = e.target.value as GalleryItem['category'];
-                            setDraft((d) => ({
-                              ...d,
-                              gallery: d.gallery.map((it) =>
-                                it.id === g.id ? { ...it, category: val } : it,
-                              ),
-                            }));
-                          }}
-                          className={inputCls}
-                        >
-                          <option value="interior">Interior</option>
-                          <option value="food">Food & Drinks</option>
-                          <option value="exterior">Exterior</option>
-                          <option value="menu">Menu Board</option>
-                        </select>
                       </div>
-                      <input
-                        type="text"
-                        value={g.caption}
-                        placeholder="Short caption"
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setDraft((d) => ({
-                            ...d,
-                            gallery: d.gallery.map((it) =>
-                              it.id === g.id ? { ...it, caption: val } : it,
-                            ),
-                          }));
-                        }}
-                        className={inputCls}
-                      />
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={idx === 0}
-                            onClick={() =>
-                              setDraft((d) => ({ ...d, gallery: moveItem(d.gallery, idx, -1) }))
-                            }
-                            className="p-1.5 rounded border border-white/15 text-sky-200 hover:bg-white/10 disabled:opacity-30 cursor-pointer"
-                            aria-label="Move photo up"
-                          >
-                            <ArrowUp className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={idx === draft.gallery.length - 1}
-                            onClick={() =>
-                              setDraft((d) => ({ ...d, gallery: moveItem(d.gallery, idx, 1) }))
-                            }
-                            className="p-1.5 rounded border border-white/15 text-sky-200 hover:bg-white/10 disabled:opacity-30 cursor-pointer"
-                            aria-label="Move photo down"
-                          >
-                            <ArrowDown className="w-3.5 h-3.5" />
-                          </button>
-                          <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 ml-2 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(g.rotate90)}
-                              onChange={(e) => {
-                                const checked = e.target.checked;
-                                setDraft((d) => ({
-                                  ...d,
-                                  gallery: d.gallery.map((it) =>
-                                    it.id === g.id ? { ...it, rotate90: checked } : it,
-                                  ),
-                                }));
-                              }}
-                              className="accent-[#F97316]"
-                            />
-                            Rotate 90°
-                          </label>
-                        </div>
+                    </div>
+
+                    <ImageField
+                      label="Photo source"
+                      value={g.image}
+                      onChange={(url) =>
+                        setDraft((d) => ({
+                          ...d,
+                          gallery: d.gallery.map((it) =>
+                            it.id === g.id ? { ...it, image: url } : it,
+                          ),
+                        }))
+                      }
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-2">
                         <button
                           type="button"
+                          disabled={idx === 0}
                           onClick={() =>
-                            setDraft((d) => ({
-                              ...d,
-                              gallery: d.gallery.filter((it) => it.id !== g.id),
-                            }))
+                            setDraft((d) => ({ ...d, gallery: moveItem(d.gallery, idx, -1) }))
                           }
-                          className="inline-flex items-center gap-1 text-xs text-rose-300 hover:text-rose-200 cursor-pointer"
+                          className="p-1.5 rounded border border-white/15 text-sky-200 hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                          aria-label="Move photo up"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Remove
+                          <ArrowUp className="w-3.5 h-3.5" />
                         </button>
+                        <button
+                          type="button"
+                          disabled={idx === draft.gallery.length - 1}
+                          onClick={() =>
+                            setDraft((d) => ({ ...d, gallery: moveItem(d.gallery, idx, 1) }))
+                          }
+                          className="p-1.5 rounded border border-white/15 text-sky-200 hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                          aria-label="Move photo down"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 ml-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(g.rotate90)}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setDraft((d) => ({
+                                ...d,
+                                gallery: d.gallery.map((it) =>
+                                  it.id === g.id ? { ...it, rotate90: checked } : it,
+                                ),
+                              }));
+                            }}
+                            className="accent-[#F97316]"
+                          />
+                          Rotate 90°
+                        </label>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraft((d) => ({
+                            ...d,
+                            gallery: d.gallery.filter((it) => it.id !== g.id),
+                          }))
+                        }
+                        className="inline-flex items-center gap-1 text-xs text-rose-300 hover:text-rose-200 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Remove
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -1647,7 +1578,8 @@ export function AdminPanel({
               <div>
                 <h2 className="font-display text-xl font-bold text-white">Business Details</h2>
                 <p className="text-xs text-slate-300 mt-1">
-                  Empty fields stay hidden publicly until you fill them in.
+                  Empty fields stay hidden publicly until you fill them in. Adding a WhatsApp number
+                  enables the floating WhatsApp chat button and Find Us inquiry button.
                 </p>
               </div>
 
@@ -1659,6 +1591,13 @@ export function AdminPanel({
                     ['cityNeighbourhood', 'City & Neighbourhood', 'text', 'e.g. Baner, Pune'],
                     ['address', 'Full Street Address', 'text', 'Shop no., building, street'],
                     ['phone', 'Phone Number', 'tel', '+91 98XXXXXXXX'],
+                    ['whatsappNumber', 'WhatsApp Number (with country code)', 'tel', '9198XXXXXXXX'],
+                    [
+                      'whatsappMessage',
+                      'Default WhatsApp Inquiry Message',
+                      'text',
+                      'Hi Float-In Cafe! I would like to inquire...',
+                    ],
                     ['openingHours', 'Opening Hours', 'text', 'Daily, 12:00 PM – 11:00 PM'],
                     ['googleMapsUrl', 'Google Maps Directions URL', 'url', 'https://maps.google.com/...'],
                     ['googleMapsEmbedUrl', 'Verified Google Maps Embed URL', 'url', 'https://www.google.com/maps/embed?...'],
@@ -1701,7 +1640,8 @@ export function AdminPanel({
               <div>
                 <h2 className="font-display text-xl font-bold text-white">Backup & Safety</h2>
                 <p className="text-xs text-slate-300 mt-1">
-                  Export a snapshot before big edits, import a previous backup, or reset to the original PRD data.
+                  All changes save directly to Firebase Firestore. Export a JSON snapshot anytime or
+                  restore the original Float-In Cafe menu.
                 </p>
               </div>
 
@@ -1745,7 +1685,8 @@ export function AdminPanel({
                   ) : (
                     <div className="rounded-lg border border-rose-400/45 bg-rose-500/15 p-4 space-y-3">
                       <p className="text-xs text-rose-100">
-                        This replaces all current edits with the original Float-In Cafe menu and layout. Continue?
+                        This replaces all current edits in Firestore with the original Float-In Cafe
+                        menu and layout. Continue?
                       </p>
                       <div className="flex gap-2">
                         <button
@@ -1771,12 +1712,11 @@ export function AdminPanel({
           )}
         </div>
 
-        {/* Live Preview Pane (Desktop) */}
         {showPreview && (
           <div className="hidden lg:flex flex-1 min-w-0 flex-col bg-[#040D1E] overflow-hidden">
             <div className="shrink-0 h-10 px-4 border-b border-white/10 bg-[#081A38] flex items-center justify-between text-xs text-sky-200/80">
               <span>Live Preview (links stay inside editor)</span>
-              <span>{isDirty ? 'Showing unsaved draft' : 'Matches live site'}</span>
+              <span>{isDirty ? 'Showing unsaved draft' : 'Synced with Firestore'}</span>
             </div>
             <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
               <PublicSite data={draft} previewMode />

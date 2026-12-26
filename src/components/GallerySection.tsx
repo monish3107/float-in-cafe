@@ -1,9 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { GalleryItem } from '../data/siteTypes.ts';
 import { WaveMarkIcon } from './PoolIcons.tsx';
 import { SurfacingHeading } from './AquaticEffects.tsx';
+
+type GalleryFilter = 'all' | GalleryItem['category'];
+
+const FILTER_LABELS: Array<{ id: GalleryFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'interior', label: 'Interior' },
+  { id: 'food', label: 'Food & Drinks' },
+  { id: 'exterior', label: 'Exterior' },
+  { id: 'menu', label: 'Menu Boards' },
+];
 
 export function GallerySection({
   heading,
@@ -14,6 +24,7 @@ export function GallerySection({
   intro: string;
   items: GalleryItem[];
 }) {
+  const [activeFilter, setActiveFilter] = useState<GalleryFilter>('all');
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const dragState = useRef<{ isDown: boolean; startX: number; scrollLeft: number; moved: boolean }>({
@@ -23,17 +34,38 @@ export function GallerySection({
     moved: false,
   });
 
+  const filteredItems = useMemo(() => {
+    if (activeFilter === 'all') return items;
+    return items.filter((it) => it.category === activeFilter);
+  }, [items, activeFilter]);
+
+  const availableFilters = useMemo(
+    () =>
+      FILTER_LABELS.filter(
+        (f) => f.id === 'all' || items.some((it) => it.category === f.id),
+      ),
+    [items],
+  );
+
+  useEffect(() => {
+    setSelectedIndex(null);
+    scrollRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
+  }, [activeFilter]);
+
   useEffect(() => {
     if (selectedIndex === null) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setSelectedIndex(null);
-      if (e.key === 'ArrowRight') setSelectedIndex((prev) => (prev === null ? null : (prev + 1) % items.length));
+      if (e.key === 'ArrowRight')
+        setSelectedIndex((prev) => (prev === null ? null : (prev + 1) % filteredItems.length));
       if (e.key === 'ArrowLeft')
-        setSelectedIndex((prev) => (prev === null ? null : (prev - 1 + items.length) % items.length));
+        setSelectedIndex((prev) =>
+          prev === null ? null : (prev - 1 + filteredItems.length) % filteredItems.length,
+        );
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedIndex, items.length]);
+  }, [selectedIndex, filteredItems.length]);
 
   if (items.length === 0) return null;
 
@@ -42,10 +74,13 @@ export function GallerySection({
   };
 
   return (
-    <section id="gallery" className="relative py-20 sm:py-28 bg-[#0A1E3F] pool-tiles overflow-x-clip">
+    <section
+      id="gallery"
+      className="relative py-20 sm:py-28 bg-[#0A1E3F] pool-tiles overflow-x-clip"
+    >
       <div className="pointer-events-none absolute inset-0 pool-caustics-alt" />
       <div className="relative mx-auto max-w-6xl px-5 sm:px-8">
-        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-6 mb-10">
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-6 mb-8">
           <div>
             <p className="inline-flex items-center gap-2 text-sm font-medium text-sky-300/90 mb-2">
               <WaveMarkIcon className="w-5 h-2.5 text-[#F97316]" />
@@ -78,6 +113,42 @@ export function GallerySection({
             </button>
           </div>
         </div>
+
+        {/* Interactive Gallery Filter Tabs */}
+        <div
+          role="tablist"
+          aria-label="Filter gallery photos"
+          className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-2 mb-8"
+        >
+          {availableFilters.map((f) => {
+            const count =
+              f.id === 'all' ? items.length : items.filter((it) => it.category === f.id).length;
+            const active = activeFilter === f.id;
+            return (
+              <button
+                key={f.id}
+                role="tab"
+                type="button"
+                aria-selected={active}
+                onClick={() => setActiveFilter(f.id)}
+                className={`relative px-4 py-2 text-sm font-medium rounded-full whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  active ? 'text-white' : 'text-slate-300 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="gallery-filter-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-full bg-[#F97316]"
+                  />
+                )}
+                <span className="relative z-10 tabular-nums">
+                  {f.label} ({count})
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Desktop horizontal drag strip */}
@@ -108,44 +179,54 @@ export function GallerySection({
         }}
         className="hidden md:flex gap-6 overflow-x-auto no-scrollbar px-8 lg:px-[max(2rem,calc((100vw-72rem)/2+2rem))] pb-4 cursor-grab active:cursor-grabbing select-none"
       >
-        {items.map((item, idx) => (
-          <motion.button
-            key={item.id}
-            type="button"
-            onClick={() => {
-              if (!dragState.current.moved) setSelectedIndex(idx);
-            }}
-            whileHover={{ y: -6 }}
-            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-            className="group relative w-[320px] lg:w-[360px] shrink-0 overflow-hidden rounded-2xl border border-sky-300/15 bg-[#06152D] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316] cursor-pointer"
-          >
-            <div className="relative aspect-[4/5] w-full overflow-hidden">
-              <img
-                src={item.image}
-                alt={item.title}
-                loading="lazy"
-                draggable={false}
-                referrerPolicy="no-referrer"
-                className={`h-full w-full object-cover pool-photo transition-transform duration-700 group-hover:scale-105 ${
-                  item.rotate90 ? 'rotate-90 scale-125 group-hover:scale-[1.32]' : ''
-                }`}
-              />
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#06152D]/90 via-[#06152D]/15 to-transparent" />
-              <div className="absolute inset-x-0 bottom-0 p-5">
-                <p className="text-xs text-sky-300/90 capitalize mb-1">{item.category}</p>
-                <h3 className="font-display text-lg font-bold text-white leading-snug">
-                  {item.title}
-                </h3>
-                <p className="mt-1 text-xs text-slate-200/85 line-clamp-2">{item.caption}</p>
+        <AnimatePresence mode="popLayout">
+          {filteredItems.map((item, idx) => (
+            <motion.button
+              key={item.id}
+              layout
+              initial={{ opacity: 0, scale: 0.94 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.94 }}
+              transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+              type="button"
+              onClick={() => {
+                if (!dragState.current.moved) setSelectedIndex(idx);
+              }}
+              whileHover={{ y: -6 }}
+              className="group relative w-[320px] lg:w-[360px] shrink-0 overflow-hidden rounded-2xl border border-sky-300/15 bg-[#06152D] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316] cursor-pointer"
+            >
+              <div className="relative aspect-[4/5] w-full overflow-hidden">
+                <img
+                  src={item.image}
+                  alt={item.title}
+                  loading="lazy"
+                  draggable={false}
+                  referrerPolicy="no-referrer"
+                  className={`h-full w-full ${
+                    item.category === 'menu' ? 'object-cover object-top' : 'object-cover pool-photo'
+                  } transition-transform duration-700 group-hover:scale-105 ${
+                    item.rotate90 ? 'rotate-90 scale-125 group-hover:scale-[1.32]' : ''
+                  }`}
+                />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#06152D]/90 via-[#06152D]/15 to-transparent" />
+                <div className="absolute inset-x-0 bottom-0 p-5">
+                  <p className="text-xs text-sky-300/90 capitalize mb-1">
+                    {item.category === 'menu' ? 'Menu Board' : item.category}
+                  </p>
+                  <h3 className="font-display text-lg font-bold text-white leading-snug">
+                    {item.title}
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-200/85 line-clamp-2">{item.caption}</p>
+                </div>
               </div>
-            </div>
-          </motion.button>
-        ))}
+            </motion.button>
+          ))}
+        </AnimatePresence>
       </div>
 
       {/* Mobile clean grid */}
       <div className="md:hidden mx-auto max-w-6xl px-5 grid grid-cols-2 gap-3.5">
-        {items.map((item, idx) => (
+        {filteredItems.map((item, idx) => (
           <button
             key={item.id}
             type="button"
@@ -158,9 +239,9 @@ export function GallerySection({
                 alt={item.title}
                 loading="lazy"
                 referrerPolicy="no-referrer"
-                className={`h-full w-full object-cover pool-photo ${
-                  item.rotate90 ? 'rotate-90 scale-125' : ''
-                }`}
+                className={`h-full w-full ${
+                  item.category === 'menu' ? 'object-cover object-top' : 'object-cover pool-photo'
+                } ${item.rotate90 ? 'rotate-90 scale-125' : ''}`}
               />
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#06152D]/90 via-transparent to-transparent" />
               <div className="absolute inset-x-0 bottom-0 p-3">
@@ -175,7 +256,7 @@ export function GallerySection({
 
       {/* Full-screen Lightbox */}
       <GalleryLightbox
-        items={items}
+        items={filteredItems}
         selectedIndex={selectedIndex}
         onClose={() => setSelectedIndex(null)}
         onChangeIndex={setSelectedIndex}

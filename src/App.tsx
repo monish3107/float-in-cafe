@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { DEFAULT_SITE_DATA } from './data/defaultSiteData.ts';
 import type { SiteData } from './data/siteTypes.ts';
+import { loadSiteConfigFromFirestore } from './lib/firebase.ts';
 import { PublicSite } from './components/PublicSite.tsx';
 import { AdminPanel } from './components/AdminPanel.tsx';
 
@@ -21,22 +22,27 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/site')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (active && data && Array.isArray(data.menuItems)) {
-          setSiteData(data as SiteData);
+    loadSiteConfigFromFirestore()
+      .then((remote) => {
+        if (active && remote && Array.isArray(remote.menuItems)) {
+          setSiteData({
+            ...DEFAULT_SITE_DATA,
+            ...remote,
+            business: {
+              ...DEFAULT_SITE_DATA.business,
+              ...remote.business,
+            },
+          });
         }
       })
       .catch(() => {
-        // Keep bundled PRD defaults if backend is briefly unreachable
+        // Keep bundled PRD defaults gracefully until owner seeds Firestore
       });
     return () => {
       active = false;
     };
   }, []);
 
-  // Keep page title synced with business name
   useEffect(() => {
     document.title = `${siteData.business.name} — ${siteData.hero.headline}`;
   }, [siteData.business.name, siteData.hero.headline]);

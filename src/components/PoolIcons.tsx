@@ -117,3 +117,49 @@ export function MenuCardPlaceholder({
     </div>
   );
 }
+
+export function VegIndicator({
+  isVeg = true,
+  className = 'w-3.5 h-3.5',
+}: {
+  isVeg?: boolean;
+  className?: string;
+}) {
+  const stroke = isVeg ? '#22C55E' : '#EF4444';
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      className={`shrink-0 ${className}`}
+      role="img"
+      aria-label={isVeg ? 'Vegetarian' : 'Non-vegetarian'}
+    >
+      <rect x="1.25" y="1.25" width="13.5" height="13.5" rx="2.5" stroke={stroke} strokeWidth="1.5" />
+      <circle cx="8" cy="8" r="3.6" fill={stroke} />
+    </svg>
+  );
+}
+
+export function SpiceIndicator({ level }: { level?: 'none' | 'mild' | 'medium' | 'hot' }) {
+  if (!level || level === 'none') return null;
+  const meta = {
+    mild: { label: 'Mild', color: 'text-amber-300', flames: 1 },
+    medium: { label: 'Medium', color: 'text-orange-400', flames: 2 },
+    hot: { label: 'Spicy', color: 'text-rose-400', flames: 3 },
+  }[level];
+
+  return (
+    <span
+      className={`inline-flex items-center gap-0.5 text-[11px] font-medium ${meta.color}`}
+      aria-label={`Spice level: ${meta.label}`}
+    >
+      {Array.from({ length: meta.flames }).map((_, i) => (
+        <svg key={i} viewBox="0 0 14 14" fill="currentColor" className="w-3 h-3" aria-hidden="true">
+          <path d="M7.6 1.2C7.4 3.4 5.4 4.5 4.6 6.2C3.9 7.6 4.2 9.4 5.3 10.6C4.9 9.7 5.2 8.6 6.1 8C5.9 9.4 6.8 10.3 7 11.4C7.2 12.1 6.9 12.8 6.9 12.8C9.6 12.1 11.2 9.6 10.6 6.8C10.2 4.8 8.8 2.8 7.6 1.2Z" />
+        </svg>
+      ))}
+      <span className="ml-0.5">{meta.label}</span>
+    </span>
+  );
+}
+
