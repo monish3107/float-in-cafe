@@ -137,7 +137,11 @@ function stripUndefined<T>(obj: T): T {
   if (Array.isArray(obj)) {
     return obj.map(stripUndefined) as unknown as T;
   }
-  if (obj && typeof obj === 'object') {
+  if (
+    obj &&
+    typeof obj === 'object' &&
+    (Object.getPrototypeOf(obj) === Object.prototype || Object.getPrototypeOf(obj) === null)
+  ) {
     const result: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
       if (v !== undefined) {
@@ -156,35 +160,40 @@ export async function saveSiteConfigToFirestore(data: SiteData): Promise<SiteDat
   }
   const docPath = `${SITE_DOC_PATH}/${SITE_DOC_ID}`;
 
-  // Build exact allowlisted payload matching firestore.rules + firebase-blueprint.json
-  const payload = stripUndefined({
+  // Strip undefined strictly from plain data BEFORE adding FieldValue sentinels (serverTimestamp)
+  const cleanData = stripUndefined({
     version: Math.max(1, Number(data.version) || 1),
-    updatedAt: serverTimestamp(),
     updatedBy: user.uid,
     business: data.business,
     theme: data.theme,
     sections: data.sections.slice(0, 15),
     hero: data.hero,
-    highlightsHeading: data.highlightsHeading.slice(0, 120),
-    highlightsIntro: data.highlightsIntro.slice(0, 360),
-    menuHeading: data.menuHeading.slice(0, 120),
-    menuIntro: data.menuIntro.slice(0, 360),
+    highlightsHeading: (data.highlightsHeading || '').slice(0, 120),
+    highlightsIntro: (data.highlightsIntro || '').slice(0, 360),
+    menuHeading: (data.menuHeading || '').slice(0, 120),
+    menuIntro: (data.menuIntro || '').slice(0, 360),
     menuCategories: data.menuCategories.slice(0, 40),
     menuItems: data.menuItems.slice(0, 250),
     experience: data.experience,
     about: data.about,
     signatureSips: data.signatureSips,
-    galleryHeading: data.galleryHeading.slice(0, 120),
-    galleryIntro: data.galleryIntro.slice(0, 360),
+    galleryHeading: (data.galleryHeading || '').slice(0, 120),
+    galleryIntro: (data.galleryIntro || '').slice(0, 360),
     gallery: data.gallery.slice(0, 60),
-    reviewsHeading: data.reviewsHeading.slice(0, 120),
+    reviewsHeading: (data.reviewsHeading || '').slice(0, 120),
     reviews: data.reviews.slice(0, 40),
-    findUsHeading: data.findUsHeading.slice(0, 120),
-    findUsIntro: data.findUsIntro.slice(0, 360),
-    storefrontImage: data.storefrontImage.slice(0, 600),
-    footerTagline: data.footerTagline.slice(0, 260),
-    copyrightText: data.copyrightText.slice(0, 160),
+    findUsHeading: (data.findUsHeading || '').slice(0, 120),
+    findUsIntro: (data.findUsIntro || '').slice(0, 360),
+    storefrontImage: (data.storefrontImage || '').slice(0, 600),
+    footerTagline: (data.footerTagline || '').slice(0, 260),
+    copyrightText: (data.copyrightText || '').slice(0, 160),
   });
+
+  // Build exact allowlisted payload matching firestore.rules + firebase-blueprint.json
+  const payload = {
+    ...cleanData,
+    updatedAt: serverTimestamp(),
+  };
 
   try {
     await setDoc(doc(db, SITE_DOC_PATH, SITE_DOC_ID), payload);

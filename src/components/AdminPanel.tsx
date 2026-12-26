@@ -304,11 +304,18 @@ export function AdminPanel({
       onSaved(saved);
       showToast('ok', 'Saved to Firebase Firestore and published live.');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to save changes.';
-      if (msg.includes('Quota exceeded')) {
+      const raw = err instanceof Error ? err.message : 'Failed to save changes.';
+      let detail = raw;
+      try {
+        const parsed = JSON.parse(raw) as { error?: string };
+        if (parsed?.error) detail = parsed.error;
+      } catch {
+        // Keep raw error text
+      }
+      if (detail.includes('Quota exceeded')) {
         showToast('err', 'Daily Firebase free quota reached. Resets at midnight Pacific.');
       } else {
-        showToast('err', 'Could not save to Firestore. Check console for details.');
+        showToast('err', `Could not save to Firestore: ${detail}`);
       }
     } finally {
       setSaving(false);
