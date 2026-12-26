@@ -36,6 +36,7 @@ import {
 } from './AquaticEffects.tsx';
 import { HighlightsSection, MenuSection } from './MenuSection.tsx';
 import { GalleryLightbox, GallerySection } from './GallerySection.tsx';
+import { MediaImage } from './MediaImage.tsx';
 import { useUnderwaterAmbience } from '../hooks/useUnderwaterAmbience.ts';
 
 function safeExternalUrl(url: string | undefined): string | null {
@@ -224,7 +225,7 @@ export function PublicSite({
               style={previewMode ? undefined : { y: heroBgY }}
               className="absolute inset-0 overflow-hidden"
             >
-              <img
+              <MediaImage
                 src={data.hero.backgroundImage}
                 alt={`${data.business.name} pool-themed interior`}
                 referrerPolicy="no-referrer"
@@ -245,7 +246,7 @@ export function PublicSite({
                 transition={{ duration: 0.9, delay: 0.25, ease: [0.16, 1, 0.3, 1] }}
                 className="hidden lg:block absolute right-10 xl:right-16 top-28 xl:top-32 w-[280px] xl:w-[320px] aspect-[3/4] rounded-3xl overflow-hidden border border-sky-300/25 shadow-[0_24px_60px_rgba(2,12,27,0.72)] animate-float-bob"
               >
-                <img
+                <MediaImage
                   src={data.hero.secondaryImage}
                   alt="Upside-down water ceiling decor"
                   referrerPolicy="no-referrer"
@@ -455,7 +456,7 @@ export function PublicSite({
                 {/* Dual real photo collage */}
                 <div className="lg:col-span-6 grid grid-cols-12 gap-4 items-end">
                   <div className="col-span-7 overflow-hidden rounded-2xl border border-sky-300/20 aspect-[3/4]">
-                    <img
+                    <MediaImage
                       src={data.about.primaryImage}
                       alt="Float-In Cafe seating area"
                       loading="lazy"
@@ -464,7 +465,7 @@ export function PublicSite({
                     />
                   </div>
                   <div className="col-span-5 overflow-hidden rounded-2xl border border-orange-400/25 aspect-[3/4] mb-6 sm:mb-10">
-                    <img
+                    <MediaImage
                       src={data.about.secondaryImage}
                       alt="Table with pizza, garlic bread and pool decor"
                       loading="lazy"
@@ -543,7 +544,7 @@ export function PublicSite({
                     className="group flex flex-col overflow-hidden rounded-2xl border border-sky-300/15 bg-[#06152D]/85 text-left transition-all duration-300 hover:-translate-y-1.5 hover:border-orange-400/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316] cursor-pointer"
                   >
                     <div className="relative aspect-[3/4] w-full overflow-hidden bg-[#06152D]">
-                      <img
+                      <MediaImage
                         src={card.image}
                         alt={`${card.title} menu board`}
                         loading="lazy"
@@ -669,7 +670,7 @@ export function PublicSite({
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
                 {/* Storefront image */}
                 <div className="relative lg:col-span-6 min-h-[300px] sm:min-h-[380px] lg:min-h-[440px] overflow-hidden rounded-3xl border border-sky-300/20 bg-[#0E2750]">
-                  <img
+                  <MediaImage
                     src={data.storefrontImage}
                     alt={`${data.business.name} storefront`}
                     loading="lazy"

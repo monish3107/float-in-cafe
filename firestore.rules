@@ -196,6 +196,33 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() && isValidId(adminUid) && isBootstrapOwner();
     }
 
+    function isValidMediaAsset(data, mediaId) {
+      return data.keys().hasAll(['id', 'dataUrl', 'mimeType', 'sizeBytes', 'label', 'uploadedBy', 'createdAt'])
+        && data.keys().hasOnly(['id', 'dataUrl', 'mimeType', 'sizeBytes', 'label', 'uploadedBy', 'createdAt'])
+        && isBoundedString(data.id, 1, 128) && data.id == mediaId
+        && isBoundedString(data.dataUrl, 32, 450000)
+        && data.dataUrl.matches('^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$')
+        && data.mimeType in ['image/webp', 'image/jpeg', 'image/png']
+        && data.sizeBytes is number && data.sizeBytes >= 1 && data.sizeBytes <= 350000
+        && isBoundedString(data.label, 0, 140)
+        && isBoundedString(data.uploadedBy, 1, 128) && data.uploadedBy == request.auth.uid
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    // ── /media/{mediaId} (Compressed uploaded dish & café photos) ──────────
+    match /media/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(mediaId)
+        && isValidMediaAsset(incoming(), mediaId)
+        && isAdmin();
+      allow update: if false;
+      allow delete: if isVerifiedUser()
+        && isValidId(mediaId)
+        && isAdmin();
+    }
+
     // ── Connection probe doc (read-only ping) ──────────────────────────────
     match /test/{docId} {
       allow get: if isValidId(docId) && docId == 'connection';

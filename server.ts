@@ -25,6 +25,7 @@ fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 function isSafeUrl(val: string): boolean {
   if (!val) return true;
   if (val.startsWith('/') && !val.startsWith('//')) return true;
+  if (/^media:\/\/[a-zA-Z0-9_-]{1,128}$/.test(val)) return true;
   try {
     const parsed = new URL(val);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:';
@@ -34,7 +35,7 @@ function isSafeUrl(val: string): boolean {
 }
 
 const safeUrlSchema = z.string().max(1000).refine(isSafeUrl, {
-  message: 'URL must start with https://, http://, or /',
+  message: 'URL must start with https://, http://, /, or media://',
 });
 
 const safeColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Must be a 6-digit hex color');

@@ -7,6 +7,7 @@ import {
   type User,
 } from 'firebase/auth';
 import {
+  deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
@@ -203,5 +204,203 @@ export async function saveSiteConfigToFirestore(data: SiteData): Promise<SiteDat
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, docPath);
+  }
+}
+
+// ── Uploaded Image Storage (/media/{mediaId}) ─────────────────────────────
+// Compressed WebP/JPEG assets stored in immutable per-image docs so uploads work
+// on Vercel Free without exceeding the 1 MB siteConfig/main document limit.
+
+const MEDIA_PREFIX = 'media://';
+const MEDIA_CACHE_PREFIX = 'fic_media_v1_';
+const MAX_ENCODED_BYTES = 340_000;
+const MAX_DATA_URL_LEN = 445_000;
+
+const mediaMemoryCache = new Map<string, string>();
+const mediaInFlight = new Map<string, Promise<string | null>>();
+
+export function isMediaRef(url: string | undefined): url is string {
+  return typeof url === 'string' && url.startsWith(MEDIA_PREFIX) && url.length > MEDIA_PREFIX.length;
+}
+
+export function extractMediaId(url: string): string | null {
+  if (!isMediaRef(url)) return null;
+  const id = url.slice(MEDIA_PREFIX.length).trim();
+  return /^[a-zA-Z0-9_-]{1,128}$/.test(id) ? id : null;
+}
+
+function cacheMediaLocally(mediaId: string, dataUrl: string): void {
+  mediaMemoryCache.set(mediaId, dataUrl);
+  try {
+    localStorage.setItem(`${MEDIA_CACHE_PREFIX}${mediaId}`, dataUrl);
+  } catch {
+    // Ignore localStorage quota errors; memory cache still serves this session.
+  }
+}
+
+export async function resolveMediaUrl(url: string | undefined): Promise<string | null> {
+  if (!url) return null;
+  if (!isMediaRef(url)) return url;
+  const mediaId = extractMediaId(url);
+  if (!mediaId) return null;
+
+  const memHit = mediaMemoryCache.get(mediaId);
+  if (memHit) return memHit;
+
+  try {
+    const lsHit = localStorage.getItem(`${MEDIA_CACHE_PREFIX}${mediaId}`);
+    if (lsHit && lsHit.startsWith('data:image/')) {
+      mediaMemoryCache.set(mediaId, lsHit);
+      return lsHit;
+    }
+  } catch {
+    // Ignore storage access errors.
+  }
+
+  const existing = mediaInFlight.get(mediaId);
+  if (existing) return existing;
+
+  const promise = (async () => {
+    try {
+      const snap = await getDoc(doc(db, 'media', mediaId));
+      if (!snap.exists()) return null;
+      const dataUrl = snap.data()?.dataUrl;
+      if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
+        cacheMediaLocally(mediaId, dataUrl);
+        return dataUrl;
+      }
+      return null;
+    } catch (error) {
+      console.error('Failed to load media asset:', mediaId, error);
+      return null;
+    } finally {
+      mediaInFlight.delete(mediaId);
+    }
+  })();
+
+  mediaInFlight.set(mediaId, promise);
+  return promise;
+}
+
+function loadFileAsImage(file: File): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const objUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objUrl);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      reject(new Error('Could not read the selected image file.'));
+    };
+    img.src = objUrl;
+  });
+}
+
+async function compressImageFile(
+  file: File,
+  maxDim: number,
+  initialQuality: number,
+): Promise<{ dataUrl: string; mimeType: 'image/webp' | 'image/jpeg'; sizeBytes: number }> {
+  const img = await loadFileAsImage(file);
+  const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+  let targetW = Math.max(1, Math.round(img.naturalWidth * scale));
+  let targetH = Math.max(1, Math.round(img.naturalHeight * scale));
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Image processing is not available in this browser.');
+
+  const tryEncode = (
+    mime: 'image/webp' | 'image/jpeg',
+    quality: number,
+    w: number,
+    h: number,
+  ): string => {
+    canvas.width = w;
+    canvas.height = h;
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    return canvas.toDataURL(mime, quality);
+  };
+
+  // Detect WebP support; fall back cleanly to JPEG on older Safari/browsers.
+  const webpProbe = tryEncode('image/webp', initialQuality, Math.min(16, targetW), Math.min(16, targetH));
+  const mimeType: 'image/webp' | 'image/jpeg' = webpProbe.startsWith('data:image/webp;base64,')
+    ? 'image/webp'
+    : 'image/jpeg';
+
+  const qualitySteps = [initialQuality, 0.7, 0.58, 0.45];
+  for (let pass = 0; pass < 3; pass++) {
+    for (const q of qualitySteps) {
+      const dataUrl = tryEncode(mimeType, q, targetW, targetH);
+      const base64Part = dataUrl.split(',')[1] || '';
+      const approxBytes = Math.ceil((base64Part.length * 3) / 4);
+      if (approxBytes <= MAX_ENCODED_BYTES && dataUrl.length <= MAX_DATA_URL_LEN) {
+        return { dataUrl, mimeType, sizeBytes: approxBytes };
+      }
+    }
+    targetW = Math.max(120, Math.round(targetW * 0.78));
+    targetH = Math.max(120, Math.round(targetH * 0.78));
+  }
+
+  throw new Error('Image is still too large after compression. Please choose a smaller photo.');
+}
+
+export async function uploadCompressedImageToFirestore(
+  file: File,
+  options?: { maxDim?: number; quality?: number; label?: string },
+): Promise<string> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Please sign in with your owner Google account first.');
+  }
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Please select a valid JPG, PNG, or WebP image.');
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('Please select an image smaller than 15 MB.');
+  }
+
+  const maxDim = options?.maxDim ?? 560;
+  const quality = options?.quality ?? 0.8;
+  const label = (options?.label || file.name || 'Uploaded image').slice(0, 140);
+
+  const { dataUrl, mimeType, sizeBytes } = await compressImageFile(file, maxDim, quality);
+  const rand = Math.random().toString(36).slice(2, 8);
+  const mediaId = `img-${Date.now()}-${rand}`;
+  const docPath = `media/${mediaId}`;
+
+  try {
+    await setDoc(doc(db, 'media', mediaId), {
+      id: mediaId,
+      dataUrl,
+      mimeType,
+      sizeBytes,
+      label,
+      uploadedBy: user.uid,
+      createdAt: serverTimestamp(),
+    });
+    cacheMediaLocally(mediaId, dataUrl);
+    return `${MEDIA_PREFIX}${mediaId}`;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, docPath);
+  }
+}
+
+export async function deleteMediaAsset(url: string | undefined): Promise<void> {
+  const mediaId = url ? extractMediaId(url) : null;
+  if (!mediaId || !auth.currentUser) return;
+  try {
+    await deleteDoc(doc(db, 'media', mediaId));
+    mediaMemoryCache.delete(mediaId);
+    try {
+      localStorage.removeItem(`${MEDIA_CACHE_PREFIX}${mediaId}`);
+    } catch {
+      // Ignore storage errors.
+    }
+  } catch (error) {
+    console.warn('Could not delete unused media asset:', mediaId, error);
   }
 }

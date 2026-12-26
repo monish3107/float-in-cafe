@@ -11,6 +11,7 @@ import {
   EyeOff,
   ImagePlus,
   Layers,
+  Loader2,
   LogOut,
   MapPin,
   Palette,
@@ -23,6 +24,7 @@ import {
   Type,
   Upload,
   UtensilsCrossed,
+  X,
 } from 'lucide-react';
 import type {
   GalleryItem,
@@ -36,12 +38,16 @@ import {
   auth,
   BOOTSTRAP_OWNER_EMAIL,
   checkIsOwnerAdmin,
+  deleteMediaAsset,
+  isMediaRef,
   loadSiteConfigFromFirestore,
   saveSiteConfigToFirestore,
   signInOwnerWithGoogle,
   signOutOwner,
+  uploadCompressedImageToFirestore,
 } from '../lib/firebase.ts';
 import { PublicSite } from './PublicSite.tsx';
+import { MediaImage } from './MediaImage.tsx';
 
 type AdminTab =
   | 'sections'
@@ -83,11 +89,23 @@ const BUNDLED_IMAGE_OPTIONS: Array<{ label: string; url: string }> = [
   { label: 'Board: Mojitos', url: '/assets/aistudio/original_062_909cc519.jpg' },
   { label: 'Board: Float Shakes', url: '/assets/aistudio/original_069_3966db52.jpg' },
   { label: 'Board: Coffee & Scoops', url: '/assets/aistudio/original_065_aa511d2d.jpg' },
+  { label: 'Dish: Cheesy Peri Peri Fries', url: '/generated-menu-images/cheesy-peri-peri-fries.jpg' },
+  { label: 'Dish: Paneer Tikka Pizza', url: '/generated-menu-images/paneer-tikka-pizza.jpg' },
+  { label: 'Dish: Ocean Blue Mint Mojito', url: '/generated-menu-images/ocean-blue-mint-mojito.jpg' },
+  { label: 'Dish: Belgian Chocolate Deep Float', url: '/generated-menu-images/belgian-chocolate-deep-float.jpg' },
+  { label: 'Dish: Spicy Tandoori Paneer Burger', url: '/generated-menu-images/spicy-tandoori-paneer-burger.jpg' },
+  { label: 'Dish: Penne Pasta Pink Sauce', url: '/generated-menu-images/penne-pasta-pink-sauce.jpg' },
+  { label: 'Dish: Exotica Garlic Bread', url: '/generated-menu-images/exotica-garlic-bread.jpg' },
+  { label: 'Dish: Veg Club Sandwich', url: '/generated-menu-images/veg-club-sandwich.jpg' },
+  { label: 'Dish: Tandoori Paneer Pop', url: '/generated-menu-images/tandoori-paneer-pop.jpg' },
+  { label: 'Dish: Chocolate Thick Cold Coffee', url: '/generated-menu-images/chocolate-thick-cold-coffee.jpg' },
+  { label: 'Dish: Nutella Float Cream', url: '/generated-menu-images/nutella-float-cream.jpg' },
 ];
 
 function isValidUrlInput(val: string): boolean {
   if (!val.trim()) return true;
   if (val.startsWith('/') && !val.startsWith('//')) return true;
+  if (/^media:\/\/[a-zA-Z0-9_-]{1,128}$/.test(val)) return true;
   try {
     const parsed = new URL(val);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:';
@@ -100,42 +118,158 @@ function ImageField({
   value,
   onChange,
   label,
+  maxDim = 960,
+  showPreview = true,
+  allowRemove = false,
 }: {
   value: string;
   onChange: (next: string) => void;
   label: string;
+  maxDim?: number;
+  showPreview?: boolean;
+  allowRemove?: boolean;
 }) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const valid = isValidUrlInput(value);
+
+  const handleFilePick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploading(true);
+    setUploadError('');
+    try {
+      const previous = value;
+      const refUrl = await uploadCompressedImageToFirestore(file, {
+        maxDim,
+        quality: 0.8,
+        label: label || file.name,
+      });
+      onChange(refUrl);
+      if (isMediaRef(previous)) {
+        void deleteMediaAsset(previous);
+      }
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : 'Upload failed.';
+      let detail = raw;
+      try {
+        const parsed = JSON.parse(raw) as { error?: string };
+        if (parsed?.error) detail = parsed.error;
+      } catch {
+        // Keep raw error
+      }
+      setUploadError(detail);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleClear = () => {
+    const previous = value;
+    onChange('');
+    setUploadError('');
+    if (isMediaRef(previous)) {
+      void deleteMediaAsset(previous);
+    }
+  };
+
   return (
     <div className="space-y-2">
       <label className="block text-xs font-medium text-sky-200/85">{label}</label>
-      <div className="flex flex-col sm:flex-row gap-2">
-        <select
-          aria-label={`${label} preset`}
-          value={BUNDLED_IMAGE_OPTIONS.some((o) => o.url === value) ? value : ''}
-          onChange={(e) => {
-            if (e.target.value) onChange(e.target.value);
-          }}
-          className="rounded-lg border border-sky-300/20 bg-[#06152D] px-2.5 py-2 text-xs text-white sm:w-48 shrink-0"
-        >
-          <option value="">Choose café photo...</option>
-          {BUNDLED_IMAGE_OPTIONS.map((opt) => (
-            <option key={opt.url} value={opt.url}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-        <input
-          type="text"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder="Or paste https://... image URL"
-          className="flex-1 rounded-lg border border-sky-300/20 bg-[#06152D] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-[#F97316] focus:outline-none"
-        />
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+        {showPreview && (
+          <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-sky-300/20 bg-[#06152D] flex items-center justify-center">
+            {value && valid ? (
+              <MediaImage
+                src={value}
+                alt={label}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <ImagePlus className="w-5 h-5 text-sky-300/35" />
+            )}
+            {allowRemove && value && (
+              <button
+                type="button"
+                aria-label={`Remove ${label}`}
+                onClick={handleClear}
+                className="absolute top-0.5 right-0.5 h-5 w-5 rounded-full bg-[#06152D]/90 border border-white/20 flex items-center justify-center text-white hover:bg-rose-600 transition-colors cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="flex-1 flex flex-col sm:flex-row gap-2 min-w-0">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/*"
+            className="hidden"
+            onChange={handleFilePick}
+          />
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => fileRef.current?.click()}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#F97316]/55 bg-[#F97316]/15 px-3 py-2 text-xs font-semibold text-[#FDBA74] hover:bg-[#F97316]/25 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+          >
+            {uploading ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Uploading...
+              </>
+            ) : (
+              <>
+                <Upload className="w-3.5 h-3.5" />
+                Upload Photo
+              </>
+            )}
+          </button>
+
+          <select
+            aria-label={`${label} preset`}
+            value={BUNDLED_IMAGE_OPTIONS.some((o) => o.url === value) ? value : ''}
+            onChange={(e) => {
+              if (e.target.value) {
+                setUploadError('');
+                onChange(e.target.value);
+              }
+            }}
+            className="rounded-lg border border-sky-300/20 bg-[#06152D] px-2.5 py-2 text-xs text-white sm:w-48 shrink-0"
+          >
+            <option value="">Choose preset photo...</option>
+            {BUNDLED_IMAGE_OPTIONS.map((opt) => (
+              <option key={opt.url} value={opt.url}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+
+          <input
+            type="text"
+            value={isMediaRef(value) ? '' : value}
+            onChange={(e) => {
+              setUploadError('');
+              onChange(e.target.value);
+            }}
+            placeholder={isMediaRef(value) ? 'Uploaded photo saved (paste URL to replace)' : 'Or paste https://... URL'}
+            className="flex-1 min-w-0 rounded-lg border border-sky-300/20 bg-[#06152D] px-3 py-2 text-xs text-white placeholder:text-slate-400 focus:border-[#F97316] focus:outline-none"
+          />
+        </div>
       </div>
+      {isMediaRef(value) && (
+        <p className="text-[11px] text-emerald-300">
+          Photo uploaded — click <span className="font-semibold">Save Changes</span> to publish it on the menu.
+        </p>
+      )}
+      {uploadError && <p className="text-[11px] text-rose-300">{uploadError}</p>}
       {!valid && (
         <p className="text-[11px] text-amber-300">
-          URL must start with https://, http://, or /assets/
+          URL must start with https://, http://, or /
         </p>
       )}
     </div>
@@ -1111,6 +1245,21 @@ export function AdminPanel({
                       </div>
                     </div>
 
+                    <ImageField
+                      label="Item photo"
+                      value={item.image || ''}
+                      maxDim={560}
+                      allowRemove
+                      onChange={(nextUrl) =>
+                        setDraft((d) => ({
+                          ...d,
+                          menuItems: d.menuItems.map((m) =>
+                            m.id === item.id ? { ...m, image: nextUrl || undefined } : m,
+                          ),
+                        }))
+                      }
+                    />
+
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                       <div className="flex flex-wrap items-center gap-4">
                         <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
@@ -1204,7 +1353,7 @@ export function AdminPanel({
                     className="rounded-xl border border-sky-300/15 bg-[#0E2750]/55 p-4 space-y-3"
                   >
                     <div className="flex flex-col sm:flex-row gap-4">
-                      <img
+                      <MediaImage
                         src={g.image}
                         alt={g.title}
                         className={`h-24 w-24 rounded-lg object-cover shrink-0 bg-[#06152D] ${
@@ -1268,6 +1417,8 @@ export function AdminPanel({
                     <ImageField
                       label="Photo source"
                       value={g.image}
+                      showPreview={false}
+                      maxDim={1080}
                       onChange={(url) =>
                         setDraft((d) => ({
                           ...d,

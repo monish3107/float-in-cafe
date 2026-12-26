@@ -92,6 +92,44 @@
         }
       },
       "required": ["uid", "email", "role", "createdAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Compressed uploaded image stored separately from siteConfig/main so menu and gallery photos work on Vercel Free without exceeding the 1MB siteConfig document limit.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dataUrl": {
+          "type": "string",
+          "maxLength": 450000,
+          "description": "Base64-encoded compressed image data URL (image/webp, image/jpeg, or image/png)."
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/webp", "image/jpeg", "image/png"]
+        },
+        "sizeBytes": {
+          "type": "number",
+          "description": "Encoded byte length (<= 350000)."
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "uploadedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "dataUrl", "mimeType", "sizeBytes", "label", "uploadedBy", "createdAt"]
     }
   },
   "firestore": {
@@ -102,6 +140,10 @@
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Admin role allowlist keyed by Firebase Auth UID. Readable only by that UID or another verified admin."
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Compressed dish/café images keyed by immutable media ID. Public get by ID; list disabled; create/delete restricted to verified admins."
     }
   }
 }

@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { GalleryItem } from '../data/siteTypes.ts';
 import { WaveMarkIcon } from './PoolIcons.tsx';
 import { SurfacingHeading } from './AquaticEffects.tsx';
+import { MediaImage } from './MediaImage.tsx';
 
 type GalleryFilter = 'all' | GalleryItem['category'];
 
@@ -196,7 +197,7 @@ export function GallerySection({
               className="group relative w-[320px] lg:w-[360px] shrink-0 overflow-hidden rounded-2xl border border-sky-300/15 bg-[#06152D] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316] cursor-pointer"
             >
               <div className="relative aspect-[4/5] w-full overflow-hidden">
-                <img
+                <MediaImage
                   src={item.image}
                   alt={item.title}
                   loading="lazy"
@@ -234,7 +235,7 @@ export function GallerySection({
             className="group relative overflow-hidden rounded-xl border border-sky-300/15 bg-[#06152D] text-left cursor-pointer"
           >
             <div className="relative aspect-[4/5] w-full overflow-hidden">
-              <img
+              <MediaImage
                 src={item.image}
                 alt={item.title}
                 loading="lazy"
@@ -339,7 +340,7 @@ export function GalleryLightbox({
             className="flex flex-col items-center max-w-4xl w-full max-h-[90vh]"
           >
             <div className="relative flex items-center justify-center max-h-[72vh] w-full overflow-hidden rounded-2xl border border-white/15 bg-[#06152D]">
-              <img
+              <MediaImage
                 src={active.image}
                 alt={active.title}
                 referrerPolicy="no-referrer"

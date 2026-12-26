@@ -9,6 +9,7 @@ import {
   WaveMarkIcon,
 } from './PoolIcons.tsx';
 import { SurfacingHeading } from './AquaticEffects.tsx';
+import { MediaImage } from './MediaImage.tsx';
 
 function formatPrice(value: number): string {
   return `₹${value.toLocaleString('en-IN')}`;
@@ -79,7 +80,7 @@ export function HighlightsSection({
                   }`}
                 >
                   {item.image ? (
-                    <img
+                    <MediaImage
                       src={item.image}
                       alt={item.name}
                       loading="lazy"
@@ -373,7 +374,7 @@ export function MenuSection({
                       >
                         <div className="h-20 w-20 sm:h-22 sm:w-22 shrink-0 overflow-hidden rounded-lg">
                           {item.image ? (
-                            <img
+                            <MediaImage
                               src={item.image}
                               alt={item.name}
                               loading="lazy"
