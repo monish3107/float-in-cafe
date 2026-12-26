@@ -84,7 +84,13 @@ export function PublicSite({
   const [preloaderDone, setPreloaderDone] = useState(previewMode);
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [activeCategory, setActiveCategory] = useState('all');
+  const defaultMenuCategory =
+    data.menuCategories.find(
+      (c) => c.id === 'fries' || c.name.trim().toLowerCase() === 'fries',
+    )?.id ||
+    data.menuCategories[0]?.id ||
+    'all';
+  const [activeCategory, setActiveCategory] = useState(defaultMenuCategory);
   const [activeChapterIdx, setActiveChapterIdx] = useState(0);
   const [sipZoomIdx, setSipZoomIdx] = useState<number | null>(null);
   const heroRef = useRef<HTMLElement>(null);

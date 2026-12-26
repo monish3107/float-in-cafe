@@ -100,6 +100,7 @@ const BUNDLED_IMAGE_OPTIONS: Array<{ label: string; url: string }> = [
   { label: 'Dish: Tandoori Paneer Pop', url: '/generated-menu-images/tandoori-paneer-pop.jpg' },
   { label: 'Dish: Chocolate Thick Cold Coffee', url: '/generated-menu-images/chocolate-thick-cold-coffee.jpg' },
   { label: 'Dish: Nutella Float Cream', url: '/generated-menu-images/nutella-float-cream.jpg' },
+  { label: 'Dish: Farm House Pizza', url: '/generated-menu-images/farm-house-pizza.jpg' },
 ];
 
 function isValidUrlInput(val: string): boolean {
